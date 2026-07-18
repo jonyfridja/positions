@@ -3,7 +3,7 @@
 This guide takes the app from "in a public GitHub repo" to "running on a Raspberry Pi 5 in
 your house, auto-deployed on every `git push`." It works in two phases:
 
-1. **Now (no domain):** the app runs on the Pi, reachable on your LAN at `http://<pi-ip>:3000`.
+1. **Now (no domain):** the app runs on the Pi, reachable on your LAN at `http://<pi-ip>:3000/positions`.
 2. **Later (with a domain):** a Cloudflare Tunnel publishes it at `https://your-domain` — no
    port forwarding, no public IP, works behind CGNAT.
 

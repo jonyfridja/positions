@@ -28,7 +28,7 @@ cp .env.example .env
 
 ```bash
 pnpm docker:up      # builds images, starts db → migrate → app
-# open http://localhost:3000  → /login  → password = APP_PASSWORD
+# open http://localhost:3000/positions  → /login  → password = APP_PASSWORD
 pnpm docker:seed    # optional sample data
 pnpm docker:down    # stop
 ```
@@ -45,7 +45,7 @@ convenience; production runs `docker-compose.yml` alone against an external `DAT
 pnpm install
 pnpm db:push        # sync schema to the DB in DATABASE_URL
 pnpm db:seed        # optional sample data
-pnpm dev            # http://localhost:3000
+pnpm dev            # http://localhost:3000/positions
 ```
 
 ## Scripts reference

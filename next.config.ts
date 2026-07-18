@@ -13,6 +13,11 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(",")
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Served behind a shared reverse proxy at /positions/ (nginx forwards the
+  // full path through rather than stripping it), so the app must know its own
+  // prefix or every route 404s. Next.js prepends this automatically to
+  // generated links, redirects, and static asset URLs.
+  basePath: "/positions",
   ...(allowedOrigins?.length
     ? { experimental: { serverActions: { allowedOrigins } } }
     : {}),
