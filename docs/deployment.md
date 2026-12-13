@@ -4,12 +4,12 @@ The app ships as a Docker Compose stack: a one-shot schema-sync job and the Next
 in standalone mode, plus — **in local dev only** — a bundled Postgres container.
 
 > Self-hosting on a Raspberry Pi at home, reachable on a custom domain over HTTPS? See
-> [deploy-raspberry-pi.md](deploy-raspberry-pi.md) — it covers ARM, the Cloudflare Tunnel
-> (`tunnel` Compose profile), the `ALLOWED_ORIGINS` Server-Action fix, and optional CI/CD.
+> [deploy-raspberry-pi.md](deploy-raspberry-pi.md) — it covers ARM, the shared Traefik reverse
+> proxy, the `ALLOWED_ORIGINS` Server-Action fix, and optional CI/CD.
 
 ## Three compose files, one database story
 
-- **`docker-compose.yml`** — the base stack (`migrate`, `app`, `tunnel`). No database service.
+- **`docker-compose.yml`** — the base stack (`migrate`, `app`). No database service.
   `DATABASE_URL` has **no default** here — Compose refuses to start without one.
 - **`docker-compose.override.yml`** — local-dev-only additions: a `db` (`postgres:16-alpine`)
   service with a `pg_isready` healthcheck and a `db_data` volume, plus overrides that hardcode
@@ -20,11 +20,11 @@ in standalone mode, plus — **in local dev only** — a bundled Postgres contai
 - **`docker-compose.prod.yml`** — production-only additions: joins `migrate`/`app` to an
   **external** Docker network, `shared-db-net`, so they can reach a Postgres container running
   elsewhere on the host (its own separate stack, not managed by this compose project). It also
-  joins `app` (not `migrate`) to a second external network, `shared-web-net`, so a shared reverse
-  proxy on the host can reach it by service name (`app:3000`) — see
-  [deploy-raspberry-pi.md](deploy-raspberry-pi.md#reverse-proxy--shared-web-net) for the path-based
-  routing setup this supports. Compose never merges this file in automatically — the Pi deploy
-  workflow explicitly passes `-f docker-compose.yml -f docker-compose.prod.yml`.
+  joins `app` (not `migrate`) to a second external network, `edge`, and adds Traefik Docker-label
+  discovery so the shared `proxy` repo's Traefik instance can route `/positions` to it — see
+  [deploy-raspberry-pi.md](deploy-raspberry-pi.md#reverse-proxy-the-shared-proxy-repo) for the
+  full routing setup this supports. Compose never merges this file in automatically — the Pi
+  deploy workflow explicitly passes `-f docker-compose.yml -f docker-compose.prod.yml`.
 
 Production always runs with explicit `-f` flags (base + prod overlay, override skipped), so the
 local-dev `db` never applies there, and `DATABASE_URL` (from the `DATABASE_URL` secret) points at
@@ -37,17 +37,12 @@ whatever Postgres container you've attached to `shared-db-net` — see
 | --- | --- | --- | --- |
 | `db` | `postgres:16-alpine` | override only (local dev) | Database. `pg_isready` healthcheck; data persisted in the `db_data` volume. Exposes `5432`. |
 | `migrate` | built from `target: migrator` | base (+ prod overlay for networking) | **One-shot.** Runs `prisma db push --skip-generate --accept-data-loss` against `DATABASE_URL`, exits 0. `restart: "no"`. Waits on `db` healthy in local dev (override adds that dependency); in production it joins `shared-db-net` instead (prod overlay). |
-| `app` | built from `target: runner` | base (+ prod overlay for networking) | The Next.js server on `3000`, mounted at `basePath: "/positions"` (see `next.config.ts`). Starts after `migrate` completes successfully (and, locally, after `db` is healthy). In production it also joins `shared-db-net` and `shared-web-net`. |
-| `tunnel` | `cloudflare/cloudflared` | base | **Opt-in** (`profiles: [tunnel]`). Serves the app publicly via an outbound Cloudflare Tunnel — no open inbound ports. Needs `TUNNEL_TOKEN`. See [deploy-raspberry-pi.md](deploy-raspberry-pi.md). |
+| `app` | built from `target: runner` | base (+ prod overlay for networking) | The Next.js server on `3000`, mounted at `basePath: "/positions"` (see `next.config.ts`). Starts after `migrate` completes successfully (and, locally, after `db` is healthy). In production it also joins `shared-db-net` and `edge`, with Traefik Docker labels for `PathPrefix(\`/positions\`)` discovery. |
 
 Env (`APP_PASSWORD`, `AUTH_SECRET`) is read from the host shell / `.env`, with `changeme` /
 `dev-secret-change-me` fallbacks for local convenience. **Override both in any real deployment.**
-`ALLOWED_ORIGINS` (public hostname, for the Server-Action origin check behind a proxy) and
-`TUNNEL_TOKEN` are read from `.env`/secrets; both are empty/unused in plain local runs.
-
-> The `tunnel` service only starts when you pass `--profile tunnel` (e.g.
-> `docker compose --profile tunnel up -d`). Plain `docker compose up` runs `migrate` + `app` (plus
-> the local-only `db` via the override file).
+`ALLOWED_ORIGINS` (public hostname, for the Server-Action origin check behind a proxy) is read
+from `.env`/secrets; it's empty/unused in plain local runs.
 
 ## Dockerfile stages (`Dockerfile`)
 
@@ -90,10 +85,10 @@ re-syncs the DB before `app` starts.
 3. Set `DATABASE_URL` to that Postgres container's name as the host, e.g.
    `postgresql://user:pass@postgres:5432/dbname?schema=public` — production has no bundled
    database, so this must resolve on `shared-db-net`.
-4. If a shared reverse proxy fronts this app (path-based routing, e.g. `/positions/`), create the
-   external `shared-web-net` Docker network on the host (once) and attach the proxy's own
-   container/service to it too — see
-   [deploy-raspberry-pi.md](deploy-raspberry-pi.md#reverse-proxy--shared-web-net).
+4. Confirm the external `edge` Docker network exists on the host (created once, by the `proxy`
+   repo's own setup) — this app's own wiring needs no further action beyond the Traefik labels
+   already present in `docker-compose.prod.yml`. See
+   [deploy-raspberry-pi.md](deploy-raspberry-pi.md#reverse-proxy-the-shared-proxy-repo).
 5. `docker compose -f docker-compose.yml -f docker-compose.prod.yml build && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`
    (the explicit `-f` flags skip the local-dev override file/bundled `db` and apply the prod
    network overlay instead).

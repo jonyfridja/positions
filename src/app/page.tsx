@@ -37,7 +37,7 @@ export default async function Home({
     status: r.status,
     location: r.location,
     salary: r.salary,
-    link: r.link,
+    links: r.links,
     notes: r.notes,
     appliedAt: r.appliedAt ? r.appliedAt.toISOString() : null,
   }));

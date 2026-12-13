@@ -4,7 +4,8 @@ This guide takes the app from "in a public GitHub repo" to "running on a Raspber
 your house, auto-deployed on every `git push`." It works in two phases:
 
 1. **Now (no domain):** the app runs on the Pi, reachable on your LAN at `http://<pi-ip>:3000/positions`.
-2. **Later (with a domain):** a Cloudflare Tunnel publishes it at `https://your-domain` — no
+2. **Later (with a domain):** a single, shared Cloudflare Tunnel + Traefik reverse proxy (owned by
+   the separate `proxy` repo, not this one) publish it at `https://your-domain/positions` — no
    port forwarding, no public IP, works behind CGNAT.
 
 All secrets — database URL, password, auth secret, and (later) the domain and tunnel token — live
@@ -54,8 +55,11 @@ if `DATABASE_URL` isn't set or `shared-db-net` doesn't exist yet.
   whitelisted. `next.config.ts` reads `ALLOWED_ORIGINS`, which is **baked in at build time** and
   passed as a Docker build arg (`docker-compose.yml`) from the `ALLOWED_ORIGINS` secret. Empty
   until you have a domain; localhost/LAN access doesn't need it.
-- **Tunnel is opt-in.** The `tunnel` service sits behind a Compose `profiles: [tunnel]`. The
-  workflow enables it automatically **only when the `TUNNEL_TOKEN` secret is set.**
+- **Routing is Traefik-label-driven.** `app` joins the external `edge` network and carries Traefik
+  Docker labels (`docker-compose.prod.yml`) so the shared Traefik instance (owned by the `proxy`
+  repo) discovers and routes it — deliberately with **no StripPrefix middleware**, since
+  `next.config.ts`'s `basePath: "/positions"` already makes the app prefix-aware. See
+  [Reverse proxy: the shared proxy repo](#reverse-proxy-the-shared-proxy-repo).
 - **`shared-db-net` is external and must pre-exist.** `docker-compose.prod.yml` declares it
   `external: true` — Compose refuses to start if it's missing, it never creates it for you. Set
   it up once (Part 1) and attach your production Postgres container to it.
@@ -148,35 +152,57 @@ direct access means the request Origin matches the host, so no `ALLOWED_ORIGINS`
 
 ---
 
-## Part 5 — Add a domain later (Cloudflare Tunnel)
+## Reverse proxy: the shared proxy repo
 
-When you've bought a domain and want public HTTPS access at `https://tracker.<your-domain>`:
+Public HTTPS access on the Pi runs through **one** shared Cloudflare Tunnel and **one** shared
+Traefik instance, both owned by a separate, dedicated infra repo — `proxy`
+(`/Users/jonyfridja/personal/code/proxy` locally) — not this repo. Every app on the Pi (this one
+included) onboards to that single proxy instead of running its own tunnel: join the external
+`edge` Docker network and add Traefik Docker labels to the web-facing service. Traefik discovers
+backends purely from those labels, so onboarding never requires editing the `proxy` repo itself.
 
-1. **Put the domain on Cloudflare** (free): dash.cloudflare.com → Add a site → switch the
-   domain's nameservers to the two Cloudflare gives you → wait for **Active**.
-2. **Create a tunnel:** Zero Trust → Networks → Tunnels → Create → Cloudflared. Copy the
-   **tunnel token**. Add a **public hostname**: subdomain `tracker`, your domain, **Type** `HTTP`,
-   **URL** `app:3000` (the Compose service name). Save — Cloudflare creates the DNS record.
-3. **Add the two secrets** (the domain stays out of the repo this way):
+This app's concrete wiring (`docker-compose.prod.yml`):
+
+- Network: `edge` (external, created once by `proxy`'s own setup — `docker network create edge`)
+- Router: `positions`, rule `PathPrefix(\`/positions\`)`
+- Entrypoint: `web`
+- Backend port: `3000`
+- **No StripPrefix middleware** — `next.config.ts`'s `basePath: "/positions"` means the app
+  expects and re-adds this prefix itself; stripping it at the proxy would break routing.
+
+See the `proxy` repo's own README for the full onboarding contract and Traefik/tunnel setup — it's
+the source of truth for anything beyond this app's own labels.
+
+---
+
+## Part 5 — Add a domain later
+
+Once the `proxy` repo's Traefik + Cloudflare Tunnel are set up on the Pi (see the section above),
+pointing this app at a real domain needs no per-app tunnel or hostname configuration — Traefik
+routes to it automatically via the labels already in `docker-compose.prod.yml`.
+
+1. **Confirm `edge` exists** on the Pi (`docker network inspect edge`) and that `proxy`'s Traefik
+   container is attached to it.
+2. **Set `ALLOWED_ORIGINS`** to the shared hostname (unchanged requirement — Next.js still needs
+   to know the public origin for Server Actions):
    ```bash
-   gh secret set ALLOWED_ORIGINS --body "tracker.<your-domain>"
-   gh secret set TUNNEL_TOKEN    --body "<the-tunnel-token>"
+   gh secret set ALLOWED_ORIGINS --body "your-domain"
    ```
-4. **Redeploy:** `gh workflow run deploy.yml`. The workflow now sees `TUNNEL_TOKEN`, brings up the
-   `tunnel` service, and rebuilds the app with the right `ALLOWED_ORIGINS` baked in.
+3. **Redeploy:** `gh workflow run deploy.yml`. Traefik picks up the already-labeled `app`
+   container automatically — no Traefik restart needed.
 
-Open `https://tracker.<your-domain>` from anywhere. (Tighten LAN exposure if you like by adding
-an `APP_BIND_ADDR=127.0.0.1` secret/var so the app is only reachable via the tunnel.)
+Open `https://your-domain/positions` from anywhere.
 
 ---
 
 ## Operations
 
 - **Deploy:** just `git push` to `main` (or `gh workflow run deploy.yml`).
-- **Logs:** `docker compose logs -f app` (or `tunnel`).
+- **Logs:** `docker compose logs -f app`.
 - **Restart:** `docker compose restart app`.
 - **Reboots / power cuts:** Docker autostarts (Part 1) and restarts the containers with their
-  baked-in env, so the app comes back on its own; the tunnel reconnects automatically.
+  baked-in env, so the app comes back on its own. This repo doesn't manage any tunnel — that's the
+  `proxy` repo's concern.
 - **Back up the database:** production has no bundled `db` container or volume in this compose
   project — back up whatever Postgres container you attached to `shared-db-net` directly, e.g.
   `docker exec postgres pg_dump -U postgres position_tracker > backup-$(date +%F).sql`.
@@ -193,7 +219,8 @@ an `APP_BIND_ADDR=127.0.0.1` secret/var so the app is only reachable via the tun
 | Deploy fails with "network shared-db-net declared as external, but could not be found" | Create it once: `docker network create shared-db-net`, then attach your Postgres container to it (Part 1) and redeploy. |
 | `app`/`migrate` can't reach the database (`ECONNREFUSED` / DNS lookup failure for the `DATABASE_URL` host) | The hostname in `DATABASE_URL` must be the Postgres container's name **and** it must actually be attached to `shared-db-net` (`docker network inspect shared-db-net`). |
 | Login or any save fails with *"x-forwarded-host … does not match origin"* | `ALLOWED_ORIGINS` secret missing/wrong. Set it to your public host and **redeploy** (it's baked in at build, so a rebuild is required). |
-| Public URL shows Cloudflare 1033 / "tunnel not found" | Tunnel container not running or `TUNNEL_TOKEN` wrong. `docker compose logs tunnel`. |
-| Loads on the LAN but not publicly | Tunnel public hostname must route `HTTP → app:3000` in the dashboard. |
+| Public URL shows Cloudflare 1033 / "tunnel not found" | Tunnel or Traefik issue — check the `proxy` repo, not this one. |
+| Loads on the LAN but not publicly | Check the `proxy` repo's Traefik/tunnel setup, not this one. |
+| 404 on every route in production only (works locally) | Confirm `app` is attached to `edge` with the Traefik labels in `docker-compose.prod.yml`, and that `edge` exists (`docker network inspect edge`). |
 | Build killed / out of memory | Add swap (see Part 1 note). |
 | Login loops back | `AUTH_SECRET` changed between deploys (invalidates cookies) — just log in again. |

@@ -14,7 +14,7 @@ Source of truth: [`prisma/schema.prisma`](../prisma/schema.prisma). Database is 
 | `status` | `String` `@default("WISHLIST")` | **Plain string, not an enum** — see below. Indexed. |
 | `location` | `String?` | |
 | `salary` | `String?` | Free text (e.g. `"$180k–$210k"`), not numeric. |
-| `link` | `String?` | Job posting URL. |
+| `links` | `String[]` `@default([])` | Job posting URL(s); form field is one URL per line. |
 | `notes` | `String?` | |
 | `appliedAt` | `DateTime?` | Auto-stamped on first move out of `WISHLIST` if unset. |
 | `createdAt` | `DateTime @default(now())` | |

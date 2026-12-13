@@ -12,7 +12,7 @@ async function main() {
         status: "INTERVIEW",
         location: "Remote",
         salary: "$180k–$210k",
-        link: "https://vercel.com/careers",
+        links: ["https://vercel.com/careers"],
         notes: "Recruiter call went well. Tech screen scheduled.",
         appliedAt: new Date("2026-06-01"),
       },
@@ -22,7 +22,7 @@ async function main() {
         status: "APPLIED",
         location: "Remote (US/EU)",
         salary: "$170k+",
-        link: "https://linear.app/careers",
+        links: ["https://linear.app/careers"],
         appliedAt: new Date("2026-06-10"),
       },
       {

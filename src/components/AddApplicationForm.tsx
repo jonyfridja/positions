@@ -36,7 +36,15 @@ export function AddApplicationForm() {
       <Field name="role" label="Role" required />
       <Field name="location" label="Location" />
       <Field name="salary" label="Salary" />
-      <Field name="link" label="Job link" type="url" className="sm:col-span-2" />
+      <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+        <span className="font-medium text-slate-700">Job links</span>
+        <textarea
+          name="links"
+          rows={2}
+          placeholder="One URL per line"
+          className="rounded-md border border-slate-300 px-3 py-2"
+        />
+      </label>
 
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-slate-700">Status</span>

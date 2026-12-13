@@ -12,7 +12,7 @@ export type Application = {
   status: string;
   location: string | null;
   salary: string | null;
-  link: string | null;
+  links: string[];
   notes: string | null;
   appliedAt: string | null;
 };
@@ -71,15 +71,20 @@ export function ApplicationCard({ app }: { app: Application }) {
           ))}
         </select>
 
-        {app.link && (
-          <a
-            href={app.link}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs font-medium text-blue-600 hover:underline"
-          >
-            Posting ↗
-          </a>
+        {app.links.length > 0 && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {app.links.map((link, i) => (
+              <a
+                key={link}
+                href={link}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-medium text-blue-600 hover:underline"
+              >
+                {app.links.length > 1 ? `Link ${i + 1} ↗` : "Posting ↗"}
+              </a>
+            ))}
+          </div>
         )}
       </div>
     </div>

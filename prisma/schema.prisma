@@ -15,7 +15,7 @@ model Application {
   status    String    @default("WISHLIST") // WISHLIST | APPLIED | INTERVIEW | OFFER | REJECTED
   location  String?
   salary    String?
-  link      String?
+  links     String[] @default([])
   notes     String?
   appliedAt DateTime?
   createdAt DateTime  @default(now())

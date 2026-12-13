@@ -37,7 +37,7 @@ export default async function ApplicationDetail({
     status: record.status,
     location: record.location,
     salary: record.salary,
-    link: record.link,
+    links: record.links,
     notes: record.notes,
     appliedAt: record.appliedAt ? record.appliedAt.toISOString() : null,
   };

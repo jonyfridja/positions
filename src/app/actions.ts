@@ -12,6 +12,15 @@ function str(form: FormData, key: string): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
+function strArray(form: FormData, key: string): string[] {
+  const v = form.get(key);
+  if (typeof v !== "string") return [];
+  return v
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 export async function createApplication(formData: FormData) {
   const company = str(formData, "company");
   const role = str(formData, "role");
@@ -28,7 +37,7 @@ export async function createApplication(formData: FormData) {
       status,
       location: str(formData, "location"),
       salary: str(formData, "salary"),
-      link: str(formData, "link"),
+      links: strArray(formData, "links"),
       notes: str(formData, "notes"),
       appliedAt: appliedAt ? new Date(appliedAt) : null,
       events: {
@@ -57,7 +66,7 @@ export async function updateApplication(id: string, formData: FormData) {
       role,
       location: str(formData, "location"),
       salary: str(formData, "salary"),
-      link: str(formData, "link"),
+      links: strArray(formData, "links"),
       notes: str(formData, "notes"),
       appliedAt: appliedAt ? new Date(appliedAt) : null,
       events: { create: { type: "UPDATED", message: "Details updated" } },

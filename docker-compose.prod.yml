@@ -1,14 +1,28 @@
-# Production-only network wiring. The production Postgres runs in its own
-# container/stack on the Pi, reachable via an external Docker network named
-# "shared-db-net" (must already exist on the host — this compose file doesn't
-# create it: `docker network create shared-db-net`). Attaching migrate/app to
-# it lets DATABASE_URL address the db by its container/service name.
+# Production-only network + routing wiring.
+#
+# "shared-db-net": the production Postgres runs in its own container/stack on
+# the Pi (pi-postgres), reachable via an external Docker network of this name
+# (must already exist on the host — this compose file doesn't create it).
+# Attaching migrate/app to it lets DATABASE_URL address the db by its
+# container/service name.
+#
+# "edge": the shared Traefik reverse-proxy network, owned by the `proxy` repo
+# (a separate, dedicated infra repo — /Users/jonyfridja/personal/code/proxy
+# locally). Traefik discovers HTTP backends purely from Docker labels via its
+# Docker provider, so onboarding this (or any future) app requires zero edits
+# to that repo or any other app's repo: just join `edge` and add the right
+# labels here. Must pre-exist on the host (created once by the `proxy` repo's
+# own setup: `docker network create edge`). Only `app` joins it, not
+# `migrate`, which never serves HTTP.
 #
 # Only the Pi deploy workflow merges this in (`-f docker-compose.yml
 # -f docker-compose.prod.yml`). Local dev never does — it uses
-# docker-compose.override.yml and a bundled db on the default network instead.
+# docker-compose.override.yml and a bundled db on the default network
+# instead, with no reverse proxy in front of it at all.
 networks:
   shared-db-net:
+    external: true
+  edge:
     external: true
 
 services:
@@ -21,3 +35,23 @@ services:
     networks:
       - default
       - shared-db-net
+      - edge
+    labels:
+      # Enable + configure Traefik Docker-provider discovery. Router/service
+      # names ("positions") must stay unique across the whole Pi — every app
+      # picks its own, per the `proxy` repo's onboarding contract.
+      - "traefik.enable=true"
+      # `app` sits on 3 networks; without this Traefik can't tell which one
+      # to dial and silently fails to route.
+      - "traefik.docker.network=edge"
+      # Full path forwarded through unmodified — deliberately NO StripPrefix
+      # middleware. next.config.ts's basePath: "/positions" means the app's
+      # own router expects to see this prefix on every request and re-adds
+      # it itself when generating links/redirects. Stripping it here would
+      # break routing and double the prefix on self-generated URLs. Keep
+      # this rule and next.config.ts's basePath in sync by hand — there's no
+      # shared source of truth between Next's build-time config and this
+      # runtime label.
+      - "traefik.http.routers.positions.rule=PathPrefix(`/positions`)"
+      - "traefik.http.routers.positions.entrypoints=web"
+      - "traefik.http.services.positions.loadbalancer.server.port=3000"

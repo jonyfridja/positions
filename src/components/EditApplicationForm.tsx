@@ -18,13 +18,16 @@ export function EditApplicationForm({ app }: { app: Application }) {
       <Field name="role" label="Role" defaultValue={app.role} required />
       <Field name="location" label="Location" defaultValue={app.location ?? ""} />
       <Field name="salary" label="Salary" defaultValue={app.salary ?? ""} />
-      <Field
-        name="link"
-        label="Job link"
-        type="url"
-        defaultValue={app.link ?? ""}
-        className="sm:col-span-2"
-      />
+      <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+        <span className="font-medium text-slate-700">Job links</span>
+        <textarea
+          name="links"
+          rows={2}
+          defaultValue={app.links.join("\n")}
+          placeholder="One URL per line"
+          className="rounded-md border border-slate-300 px-3 py-2"
+        />
+      </label>
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-slate-700">Applied on</span>
         <input
